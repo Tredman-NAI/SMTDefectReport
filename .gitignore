@@ -11,3 +11,4 @@ ecad_image.bin
 panel_drawing.xml
 circuit_drawing.xml
 gen_heatmap.js
+run-server.bat
