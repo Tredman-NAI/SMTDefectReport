@@ -1,0 +1,6 @@
+@DefectDashboard_HostAddress = http://localhost:5220
+
+GET {{DefectDashboard_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

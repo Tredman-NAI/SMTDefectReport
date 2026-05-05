@@ -1,0 +1,1721 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SMT Paretos Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f0f2f5;
+            color: #1a1a2e;
+        }
+
+        /* Header */
+        .header {
+            background: #1a1a2e;
+            color: #fff;
+            padding: 8px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .header h1 { font-size: 18px; font-weight: 600; }
+        .header-right { display: flex; align-items: center; gap: 16px; font-size: 13px; }
+        .header-right a { color: #93c5fd; text-decoration: none; }
+        .header-right a:hover { text-decoration: underline; }
+        .header-right .date { opacity: 0.8; }
+        .refresh-info { font-size: 11px; opacity: 0.6; }
+
+        /* Slicer bar */
+        .slicer-bar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 6px 16px;
+            background: #fff;
+            border-bottom: 1px solid #e0e0e0;
+            flex-wrap: wrap;
+        }
+        .slicer-group { display: flex; align-items: center; gap: 4px; }
+        .slicer-group label { font-size: 11px; color: #666; text-transform: uppercase; letter-spacing: 0.5px; font-weight: 600; }
+        .slicer-group select {
+            padding: 5px 8px;
+            border: 1px solid #d0d0d0;
+            border-radius: 4px;
+            font-size: 13px;
+            background: #fff;
+            cursor: pointer;
+            min-width: 120px;
+        }
+        .slicer-group select:focus { border-color: #3b82f6; outline: none; }
+        .btn-clear {
+            padding: 5px 12px;
+            border: 1px solid #d0d0d0;
+            border-radius: 4px;
+            background: #f8f9fa;
+            font-size: 12px;
+            cursor: pointer;
+            color: #666;
+        }
+        .btn-clear:hover { background: #e0e0e0; }
+        .filter-pills { display: flex; gap: 6px; margin-left: 8px; }
+        .filter-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 8px;
+            background: #dbeafe;
+            color: #1e40af;
+            border-radius: 12px;
+            font-size: 11px;
+            cursor: pointer;
+        }
+        .filter-pill:hover { background: #bfdbfe; }
+        .filter-pill .x { font-weight: 700; }
+
+        /* Grid layout - fills viewport, proportional rows */
+        .dashboard {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr 1fr;
+            grid-template-rows: 1fr 1fr 1fr;
+            gap: 8px;
+            padding: 8px 12px;
+            height: calc(100vh - 80px);
+        }
+        .panel {
+            background: #fff;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            min-height: 0; /* critical for grid children to shrink */
+        }
+        .panel-title {
+            font-size: 11px;
+            font-weight: 600;
+            color: #444;
+            padding: 6px 10px;
+            background: #f8f9fa;
+            border-bottom: 1px solid #e0e0e0;
+            text-transform: uppercase;
+            letter-spacing: 0.3px;
+            flex-shrink: 0;
+        }
+        .panel-body {
+            padding: 4px;
+            flex: 1;
+            overflow: auto;
+            position: relative;
+            min-height: 0; /* allow flex child to shrink and scroll */
+        }
+        .panel.active-filter { border-color: #3b82f6; box-shadow: 0 0 0 1px #3b82f6; }
+
+        /* Grid areas */
+        .chart-defect-type { grid-column: 1 / 3; grid-row: 1; }
+        .table-dpmo-summary { grid-column: 3 / 5; grid-row: 1; }
+        .chart-partnumber { grid-column: 1 / 2; grid-row: 2; }
+        .chart-reference { grid-column: 2 / 3; grid-row: 2; }
+        .table-dpmo-detail { grid-column: 3 / 5; grid-row: 2; }
+        .chart-packagetype { grid-column: 1 / 2; grid-row: 3; }
+        .table-futurebuilds { grid-column: 2 / 3; grid-row: 3; }
+        .table-notes { grid-column: 3 / 5; grid-row: 3; }
+
+        /* Tables */
+        table { width: 100%; border-collapse: collapse; font-size: 12px; }
+        th {
+            background: #f8f9fa;
+            padding: 6px 8px;
+            text-align: left;
+            font-weight: 600;
+            color: #555;
+            border-bottom: 1px solid #e0e0e0;
+            white-space: nowrap;
+            position: sticky;
+            top: 0;
+        }
+        td { padding: 5px 8px; border-bottom: 1px solid #f0f0f0; }
+        tr:hover { background: #f8fafc; }
+        .totals-row td { font-weight: 700; background: #f0f4ff; border-top: 2px solid #3b82f6; }
+        .num { text-align: right; font-variant-numeric: tabular-nums; }
+        th.sortable { cursor: pointer; user-select: none; }
+        th.sortable:hover { background: #eef2ff; }
+        th.sortable::after { content: ' \2195'; opacity: 0.3; font-size: 10px; }
+        th.sortable.sort-asc::after { content: ' \25B2'; opacity: 0.7; }
+        th.sortable.sort-desc::after { content: ' \25BC'; opacity: 0.7; }
+        /* Escape highlighting */
+        .escape-row { border-left: 4px solid #dc2626; }
+        .escape-row td:first-child { padding-left: 8px; }
+        .escape-badge {
+            display: inline-block; padding: 1px 5px; border-radius: 3px;
+            background: #fee2e2; color: #991b1b; font-size: 9px; font-weight: 700;
+            margin-left: 4px; vertical-align: middle; text-transform: uppercase;
+        }
+        .escape-bar-border { stroke: #dc2626; stroke-width: 3; }
+        /* Tooltip mode indicator */
+        .tooltip-mode {
+            display: inline-flex; gap: 6px; margin-left: auto; font-size: 11px; color: #888;
+        }
+        .tooltip-mode span { padding: 2px 6px; border-radius: 3px; }
+        .tooltip-mode .active-mode { background: #dbeafe; color: #1e40af; font-weight: 600; }
+        .tt-mcab { border-left: 3px solid #dc2626; }
+        .tt-mcab-item { padding: 6px 8px; border-bottom: 1px solid #f0f0f0; font-size: 11px; }
+        .tt-mcab-item:last-child { border-bottom: none; }
+        .tt-mcab-item .issue-type { font-size: 9px; text-transform: uppercase; font-weight: 600; padding: 1px 4px; border-radius: 2px; }
+        .tt-mcab-item .type-escape { background: #fee2e2; color: #991b1b; }
+        .tt-mcab-item .type-other { background: #f3f4f6; color: #374151; }
+        .clickable-row { cursor: pointer; }
+        .clickable-row:hover { background: #eef2ff; }
+        .selected-row { background: #dbeafe !important; }
+        .selected-row td { font-weight: 600; }
+
+        /* Chart canvas */
+        .chart-container { position: relative; width: 100%; min-height: 100%; }
+
+        /* Tooltip popover */
+        .chart-tooltip {
+            position: fixed;
+            background: #fff;
+            border: 1px solid #d0d0d0;
+            border-radius: 6px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            padding: 0;
+            z-index: 1000;
+            max-width: 500px;
+            max-height: 500px;
+            display: none;
+            font-size: 12px;
+        }
+        .chart-tooltip .tt-header {
+            padding: 8px 12px;
+            background: #f8f9fa;
+            border-bottom: 1px solid #e0e0e0;
+            font-weight: 600;
+            border-radius: 6px 6px 0 0;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .chart-tooltip .tt-body { padding: 0; overflow: auto; max-height: 460px; }
+        .chart-tooltip table td { font-size: 11px; padding: 3px 8px; }
+        .chart-tooltip table th { font-size: 11px; padding: 4px 8px; }
+
+        /* Image link stub */
+        .barcode-link { color: #3b82f6; cursor: pointer; text-decoration: underline; }
+        .barcode-link:hover { color: #1d4ed8; }
+
+        /* Modal */
+        .modal-overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 2000;
+            display: none; align-items: center; justify-content: center;
+        }
+        .modal-overlay.open { display: flex; }
+        .modal {
+            background: #fff; border-radius: 8px; max-width: 90vw; width: auto;
+            max-height: 90vh; overflow: auto; box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+        }
+        .zoom-controls { display: flex; gap: 8px; align-items: center; }
+        .zoom-controls button {
+            width: 32px; height: 32px; border: 1px solid #d0d0d0; border-radius: 4px;
+            background: #f8f9fa; font-size: 18px; cursor: pointer; display: flex;
+            align-items: center; justify-content: center;
+        }
+        .zoom-controls button:hover { background: #e0e0e0; }
+        .zoom-controls span { font-size: 12px; color: #666; min-width: 40px; text-align: center; }
+        .zoom-container {
+            overflow: auto; cursor: grab; max-height: 75vh; text-align: center;
+        }
+        .zoom-container:active { cursor: grabbing; }
+        .zoom-container img { display: block; }
+        .modal-header {
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 16px 20px; border-bottom: 1px solid #e0e0e0;
+        }
+        .modal-header h3 { font-size: 16px; }
+        .modal-close { background: none; border: none; font-size: 20px; cursor: pointer; color: #666; }
+        .modal-body { padding: 20px; }
+
+        /* Loading / error */
+        .loading-overlay {
+            position: fixed; inset: 0; background: rgba(255,255,255,0.9); z-index: 3000;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+        }
+        .loading-overlay.hidden { display: none; }
+        .spinner {
+            width: 40px; height: 40px; border: 3px solid #e0e0e0; border-top-color: #3b82f6;
+            border-radius: 50%; animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .loading-text { margin-top: 12px; color: #666; font-size: 14px; }
+        .error-banner {
+            padding: 12px 24px; background: #fee2e2; color: #991b1b; font-size: 13px;
+            border-bottom: 1px solid #fca5a5; display: none;
+        }
+    </style>
+</head>
+<body>
+
+<div class="loading-overlay" id="loadingOverlay">
+    <div class="spinner"></div>
+    <div class="loading-text" id="loadingText">Loading defect data...</div>
+</div>
+
+<div class="header">
+    <h1>SMT Paretos Dashboard</h1>
+    <div class="header-right">
+        <span class="date" id="headerDate"></span>
+        <a href="/">Repeat Dashboard</a>
+        <span class="refresh-info" id="lastRefresh"></span>
+    </div>
+</div>
+
+<div class="error-banner" id="errorBanner"></div>
+
+<div class="slicer-bar">
+    <div class="slicer-group">
+        <label>Location</label>
+        <select id="slicerLocation"><option value="">All</option></select>
+    </div>
+    <div class="slicer-group">
+        <label>Builds</label>
+        <select id="slicerFutureBuilds">
+            <option value="">All</option>
+            <option value="buildscheduled" selected>Scheduled</option>
+            <option value="unscheduled">Unscheduled</option>
+        </select>
+    </div>
+    <div class="slicer-group">
+        <label>Line</label>
+        <select id="slicerMachine"><option value="">All</option></select>
+    </div>
+    <div class="slicer-group">
+        <label>First Pass</label>
+        <select id="slicerFp">
+            <option value="">All</option>
+            <option value="1">First Pass</option>
+            <option value="0">Retest</option>
+        </select>
+    </div>
+    <div class="slicer-group">
+        <label>Assembly</label>
+        <input type="text" id="filterAssembly" placeholder="Type to filter..." oninput="applyFilters()" style="padding:5px 8px;border:1px solid #d0d0d0;border-radius:4px;font-size:13px;width:140px;">
+    </div>
+    <div class="slicer-group">
+        <label>Part #</label>
+        <input type="text" id="filterPartNumber" placeholder="Type to filter..." oninput="applyFilters()" style="padding:5px 8px;border:1px solid #d0d0d0;border-radius:4px;font-size:13px;width:140px;">
+    </div>
+    <div class="slicer-group">
+        <label>Range</label>
+        <select id="slicerDays" onchange="changeTimeRange(this.value)">
+            <option value="thisweek">This Week</option>
+            <option value="30">30 days</option>
+            <option value="90">90 days</option>
+            <option value="180">6 months</option>
+            <option value="365" selected>1 year</option>
+            <option value="730">2 years</option>
+            <option value="1095">3 years</option>
+        </select>
+    </div>
+    <button class="btn-clear" onclick="clearAllFilters()">Clear All</button>
+    <div class="filter-pills" id="filterPills"></div>
+</div>
+
+<div class="dashboard">
+    <!-- Row 1 -->
+    <div class="panel chart-defect-type" id="panelDefectType">
+        <div class="panel-title">Defects by Type</div>
+        <div class="panel-body"><div class="chart-container"><canvas id="chartDefectType"></canvas></div></div>
+    </div>
+    <div class="panel table-dpmo-summary" id="panelDpmoSummary">
+        <div class="panel-title">Assembly / Units / DPMO</div>
+        <div class="panel-body">
+            <table><thead><tr>
+                <th class="sortable" onclick="sortTable('dpmoSummary','assembly','str')">Assembly</th>
+                <th class="sortable num" onclick="sortTable('dpmoSummary','units','num')">Units</th>
+                <th class="sortable num" onclick="sortTable('dpmoSummary','dpmo','num')">DPMO</th>
+            </tr></thead>
+            <tbody id="tbodyDpmoSummary"></tbody></table>
+        </div>
+    </div>
+
+    <!-- Row 2 -->
+    <div class="panel chart-partnumber" id="panelPartNumber">
+        <div class="panel-title">Defects by Part Number</div>
+        <div class="panel-body"><div class="chart-container"><canvas id="chartPartNumber"></canvas></div></div>
+    </div>
+    <div class="panel chart-reference" id="panelReference">
+        <div class="panel-title">Defects by Reference</div>
+        <div class="panel-body"><div class="chart-container"><canvas id="chartReference"></canvas></div></div>
+    </div>
+    <div class="panel table-dpmo-detail">
+        <div class="panel-title">Assembly / Batch / DPMO / Line</div>
+        <div class="panel-body">
+            <table><thead><tr>
+                <th class="sortable" onclick="sortTable('dpmoDetail','assembly','str')">Assembly</th>
+                <th class="sortable" onclick="sortTable('dpmoDetail','batch','str')">Batch</th>
+                <th class="sortable num" onclick="sortTable('dpmoDetail','dpmo','num')">DPMO</th>
+                <th class="sortable" onclick="sortTable('dpmoDetail','machineId','str')">Line</th>
+                <th class="sortable" onclick="sortTable('dpmoDetail','machineName','str')">Machine</th>
+            </tr></thead>
+            <tbody id="tbodyDpmoDetail"></tbody></table>
+        </div>
+    </div>
+
+    <!-- Row 3 -->
+    <div class="panel chart-packagetype" id="panelPackageType">
+        <div class="panel-title">Defects by Package Type</div>
+        <div class="panel-body"><div class="chart-container"><canvas id="chartPackageType"></canvas></div></div>
+    </div>
+    <div class="panel table-futurebuilds">
+        <div class="panel-title">Upcoming Builds</div>
+        <div class="panel-body">
+            <table><thead><tr><th>Status</th><th>ProdID</th><th class="num">QTY</th></tr></thead>
+            <tbody id="tbodyFutureBuilds"></tbody></table>
+        </div>
+    </div>
+    <div class="panel table-notes">
+        <div class="panel-title">Process Notes</div>
+        <div class="panel-body">
+            <table><thead><tr><th>Process</th><th>Note</th><th>Modified</th><th>ProdID</th></tr></thead>
+            <tbody id="tbodyNotes"></tbody></table>
+        </div>
+    </div>
+</div>
+
+<!-- Tooltip popover for chart hover -->
+<div class="chart-tooltip" id="chartTooltip" onmouseenter="clearTimeout(window._ttHideTimer)" onmouseleave="if(!altHeld) document.getElementById('chartTooltip').style.display='none'">
+    <div class="tt-header" id="ttHeader"></div>
+    <div class="tt-body" id="ttBody"></div>
+</div>
+
+<!-- MCAB Issue Form Modal -->
+<div class="modal-overlay" id="mcabFormModal">
+    <div class="modal" style="max-width:650px;">
+        <div class="modal-header">
+            <h3 id="mcabFormTitle">New MCAB Issue</h3>
+            <button class="modal-close" onclick="closeMcabForm()">&times;</button>
+        </div>
+        <div class="modal-body" style="padding:16px;">
+            <form id="mcabForm" onsubmit="event.preventDefault(); submitMcabForm();">
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+                    <div>
+                        <label style="font-size:11px;font-weight:600;color:#555;text-transform:uppercase;">Assembly</label>
+                        <input type="text" id="mcabAssembly" style="width:100%;padding:6px 8px;border:1px solid #d0d0d0;border-radius:4px;font-size:13px;">
+                    </div>
+                    <div>
+                        <label style="font-size:11px;font-weight:600;color:#555;text-transform:uppercase;">Part Number</label>
+                        <input type="text" id="mcabPartNumber" style="width:100%;padding:6px 8px;border:1px solid #d0d0d0;border-radius:4px;font-size:13px;">
+                    </div>
+                    <div>
+                        <label style="font-size:11px;font-weight:600;color:#555;text-transform:uppercase;">References</label>
+                        <input type="text" id="mcabReferences" style="width:100%;padding:6px 8px;border:1px solid #d0d0d0;border-radius:4px;font-size:13px;" placeholder="e.g. R15, C23">
+                    </div>
+                    <div>
+                        <label style="font-size:11px;font-weight:600;color:#555;text-transform:uppercase;">Type</label>
+                        <select id="mcabType" style="width:100%;padding:6px 8px;border:1px solid #d0d0d0;border-radius:4px;font-size:13px;">
+                            <option value="escape">Escape</option>
+                            <option value="SMTProcessImprovement">SMT Process Improvement</option>
+                            <option value="Production">Production</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label style="font-size:11px;font-weight:600;color:#555;text-transform:uppercase;">Owner</label>
+                        <input type="text" id="mcabOwner" style="width:100%;padding:6px 8px;border:1px solid #d0d0d0;border-radius:4px;font-size:13px;">
+                    </div>
+                    <div>
+                        <label style="font-size:11px;font-weight:600;color:#555;text-transform:uppercase;">Validation Batch</label>
+                        <input type="text" id="mcabValidationBatch" style="width:100%;padding:6px 8px;border:1px solid #d0d0d0;border-radius:4px;font-size:13px;" placeholder="Next batch to validate against">
+                    </div>
+                </div>
+                <div style="margin-top:12px;">
+                    <label style="font-size:11px;font-weight:600;color:#555;text-transform:uppercase;">Problem Description</label>
+                    <textarea id="mcabProblem" rows="3" style="width:100%;padding:6px 8px;border:1px solid #d0d0d0;border-radius:4px;font-size:13px;resize:vertical;" placeholder="Describe the defect/issue..."></textarea>
+                </div>
+                <div style="margin-top:12px;">
+                    <label style="font-size:11px;font-weight:600;color:#555;text-transform:uppercase;">Corrective Action</label>
+                    <textarea id="mcabCorrective" rows="2" style="width:100%;padding:6px 8px;border:1px solid #d0d0d0;border-radius:4px;font-size:13px;resize:vertical;" placeholder="Root cause fix..."></textarea>
+                </div>
+
+                <div style="margin-top:16px;display:flex;gap:8px;justify-content:flex-end;">
+                    <button type="button" onclick="closeMcabForm()" style="padding:8px 16px;border:1px solid #d0d0d0;border-radius:4px;background:#fff;color:#666;cursor:pointer;font-size:13px;">Cancel</button>
+                    <button type="submit" id="mcabSubmitBtn" style="padding:8px 20px;border:none;border-radius:4px;background:#3b82f6;color:#fff;cursor:pointer;font-size:13px;font-weight:600;">Create Issue</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Image modal -->
+<div class="modal-overlay" id="imageModal">
+    <div class="modal">
+        <div class="modal-header">
+            <h3 id="modalTitle">Defect Image</h3>
+            <button class="modal-close" onclick="closeModal()">&times;</button>
+        </div>
+        <div class="modal-body" id="modalBody"></div>
+    </div>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────
+const state = {
+    raw: { defects: [], dpmo: [], futureBuilds: [], notes: [], mcab: [] },
+    slicers: { locationId: '', futureBuilds: 'buildscheduled', machineId: '', fp: '' },
+    crossFilter: { defectName: null, partNumber: null, reference: null, packageType: null, assembly: null, batch: null },
+    filtered: { defects: [], dpmo: [] }
+};
+
+const charts = {};
+const CHART_COLORS = ['#3b82f6','#ef4444','#f59e0b','#10b981','#8b5cf6','#ec4899','#06b6d4','#84cc16','#f97316','#6366f1'];
+// Global operation visibility (synced across all charts)
+const opVisibility = {}; // { 'AOI Top': true, 'X-Ray': false, ... }
+// Fixed colors per operation for stacked charts
+const OP_COLORS = {
+    'AOI Top': '#3b82f6',
+    'AOI Bottom': '#60a5fa',
+    'X-Ray': '#ef4444',
+    'Dage X-Ray': '#f87171',
+    'X-Ray 1st Side': '#fb923c',
+    'X-Ray Sampling': '#fbbf24',
+    '1st Piece X-Ray': '#f59e0b'
+};
+
+// Alt key pins tooltips open
+let altHeld = false;
+document.addEventListener('keydown', e => {
+    if (e.key === 'Alt') { altHeld = true; clearTimeout(window._ttHideTimer); e.preventDefault(); }
+});
+document.addEventListener('keyup', e => {
+    if (e.key === 'Alt') {
+        altHeld = false;
+        window._ttHideTimer = setTimeout(() => {
+            document.getElementById('chartTooltip').style.display = 'none';
+        }, 400);
+    }
+});
+
+// MCAB lookup helpers
+function getEscapeAssemblies() {
+    return new Set(state.raw.mcab.filter(m => m.active && m.type?.toLowerCase() === 'escape').map(m => m.assembly.toLowerCase()).filter(Boolean));
+}
+function getEscapePartNumbers() {
+    return new Set(state.raw.mcab.filter(m => m.active && m.type?.toLowerCase() === 'escape').map(m => m.partNumber.toLowerCase()).filter(Boolean));
+}
+function getMcabForPartNumber(pn) {
+    const pnLower = pn.toLowerCase();
+    return state.raw.mcab.filter(m => m.partNumber.toLowerCase() === pnLower && m.area === 'SMT');
+}
+function getMcabForAssembly(asm) {
+    const asmLower = asm.toLowerCase();
+    return state.raw.mcab.filter(m => {
+        const mLower = m.assembly.toLowerCase();
+        // Exact match, or one is a prefix of the other (handles -CMA, -RH suffixes)
+        return mLower === asmLower || mLower.startsWith(asmLower) || asmLower.startsWith(mLower);
+    });
+}
+
+// ── Init ───────────────────────────────────────────
+document.getElementById('headerDate').textContent = new Date().toLocaleDateString('en-US', {
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+});
+
+loadAllData();
+
+// ── Data Loading ───────────────────────────────────
+async function loadAllData() {
+    const overlay = document.getElementById('loadingOverlay');
+    const loadText = document.getElementById('loadingText');
+    overlay.classList.remove('hidden');
+
+    try {
+        loadText.textContent = 'Loading defect data...';
+        const results = await Promise.allSettled([
+            fetchJson('/api/paretos/defects'),
+            fetchJson('/api/paretos/dpmo'),
+            fetchJson('/api/paretos/futurebuilds'),
+            fetchJson('/api/paretos/notes'),
+            fetchJson('/api/paretos/mcab')
+        ]);
+
+        state.raw.defects = results[0].status === 'fulfilled' ? results[0].value : [];
+        state.raw.dpmo = results[1].status === 'fulfilled' ? results[1].value : [];
+        state._dpmoMachineMap = null; // invalidate machine lookup cache
+        state.raw.futureBuilds = results[2].status === 'fulfilled' ? results[2].value : [];
+        state.raw.notes = results[3].status === 'fulfilled' ? results[3].value : [];
+        state.raw.mcab = results[4].status === 'fulfilled' ? results[4].value : [];
+
+        const failures = results.filter(r => r.status === 'rejected');
+        if (failures.length > 0) {
+            console.warn('Partial load failures:', failures.map(f => f.reason?.message));
+            // Only show persistent banner if critical data (defects/dpmo) failed
+            if (results[0].status === 'rejected' || results[1].status === 'rejected') {
+                const banner = document.getElementById('errorBanner');
+                const failed = [];
+                if (results[0].status === 'rejected') failed.push('Defects');
+                if (results[1].status === 'rejected') failed.push('DPMO');
+                banner.innerHTML = `${failed.join(' & ')} failed to load (timeout). <button onclick="retryFailed()" style="margin-left:8px;padding:2px 10px;border:1px solid #991b1b;border-radius:3px;background:#fff;color:#991b1b;cursor:pointer;font-size:12px;">Retry</button> <button onclick="this.parentElement.style.display='none'" style="margin-left:4px;padding:2px 10px;border:1px solid #ccc;border-radius:3px;background:#fff;color:#666;cursor:pointer;font-size:12px;">Dismiss</button>`;
+                banner.style.display = 'block';
+            }
+        }
+
+        populateSlicers();
+        initCharts();
+        applyFilters();
+
+        overlay.classList.add('hidden');
+        document.getElementById('lastRefresh').textContent = 'Loaded: ' + new Date().toLocaleTimeString();
+    } catch (err) {
+        overlay.classList.add('hidden');
+        const banner = document.getElementById('errorBanner');
+        banner.textContent = 'Error loading data: ' + err.message;
+        banner.style.display = 'block';
+        console.error('Load error:', err);
+    }
+}
+
+let currentDays = 365;
+let currentRangeVal = '365';
+
+async function changeTimeRange(val) {
+    let days;
+    if (val === 'thisweek') {
+        // Days since Monday (Mon=1), minimum 1 so we always fetch at least today
+        const dow = new Date().getDay(); // 0=Sun
+        days = dow === 0 ? 7 : dow === 1 ? 1 : dow; // Mon=1, Tue=2 ... Sat=6, Sun=7
+    } else {
+        days = parseInt(val);
+    }
+    // Backend clamps to minimum 7, so pass at least 7 but we'll client-filter below
+    const fetchDays = Math.max(days, 7);
+    if (fetchDays === currentDays && val !== 'thisweek') return;
+    currentDays = fetchDays;
+    currentRangeVal = val; // track for client-side week filter
+    // Show loading overlay for range changes >1yr since they'll be slow
+    const overlay = document.getElementById('loadingOverlay');
+    const loadText = document.getElementById('loadingText');
+    overlay.classList.remove('hidden');
+    loadText.textContent = val === 'thisweek'
+        ? 'Loading this week\'s data...'
+        : fetchDays > 365
+        ? `Loading ${Math.round(fetchDays/365*10)/10} years of data... this may take a minute`
+        : `Loading ${fetchDays} days of data...`;
+
+    try {
+        const [defects, dpmo] = await Promise.all([
+            fetchJson(`/api/paretos/defects?days=${fetchDays}`),
+            fetchJson(`/api/paretos/dpmo?days=${fetchDays}`)
+        ]);
+        state.raw.defects = defects;
+        state.raw.dpmo = dpmo;
+        state._dpmoMachineMap = null; // invalidate machine lookup cache
+        populateSlicers();
+        applyFilters();
+        overlay.classList.add('hidden');
+        document.getElementById('errorBanner').style.display = 'none';
+        const label = val === 'thisweek' ? 'this week' : `${fetchDays}d`;
+        document.getElementById('lastRefresh').textContent = `Loaded: ${new Date().toLocaleTimeString()} (${label})`;
+    } catch (err) {
+        overlay.classList.add('hidden');
+        const banner = document.getElementById('errorBanner');
+        banner.innerHTML = `Failed to load ${val === 'thisweek' ? 'this week' : fetchDays + '-day'} range: ${err.message}. <button onclick="changeTimeRange('${val}')" style="margin-left:8px;padding:2px 10px;border:1px solid #991b1b;border-radius:3px;background:#fff;color:#991b1b;cursor:pointer;font-size:12px;">Retry</button>`;
+        banner.style.display = 'block';
+    }
+}
+
+async function retryFailed() {
+    const banner = document.getElementById('errorBanner');
+    banner.textContent = 'Retrying...';
+    try {
+        if (state.raw.defects.length === 0) state.raw.defects = await fetchJson('/api/paretos/defects');
+        if (state.raw.dpmo.length === 0) state.raw.dpmo = await fetchJson('/api/paretos/dpmo');
+        banner.style.display = 'none';
+        applyFilters();
+    } catch (err) {
+        banner.innerHTML = `Retry failed: ${err.message}. <button onclick="retryFailed()" style="margin-left:8px;padding:2px 10px;border:1px solid #991b1b;border-radius:3px;background:#fff;color:#991b1b;cursor:pointer;font-size:12px;">Retry</button>`;
+    }
+}
+
+async function fetchJson(url) {
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error(`${url}: ${resp.status}`);
+    return resp.json();
+}
+
+// ── Slicer Population ──────────────────────────────
+function populateSlicers() {
+    const locations = [...new Set(state.raw.defects.map(d => d.locationId).filter(Boolean))].sort();
+    fillSelect('slicerLocation', locations, 'All');
+
+    const machines = [...new Set(state.raw.dpmo.map(d => d.machineId).filter(Boolean))].sort();
+    fillSelect('slicerMachine', machines, 'All');
+}
+
+function fillSelect(id, values, allLabel) {
+    const el = document.getElementById(id);
+    const current = el.value;
+    const opts = [`<option value="">${allLabel}</option>`];
+    values.forEach(v => opts.push(`<option value="${esc(v)}">${esc(v)}</option>`));
+    el.innerHTML = opts.join('');
+    el.value = current;
+}
+
+// Slicer event listeners
+['slicerLocation','slicerFutureBuilds','slicerMachine','slicerFp'].forEach(id => {
+    document.getElementById(id).addEventListener('change', function() {
+        const key = { slicerLocation:'locationId', slicerFutureBuilds:'futureBuilds', slicerMachine:'machineId', slicerFp:'fp' }[id];
+        state.slicers[key] = this.value;
+        applyFilters();
+    });
+});
+
+// ── Filter Pipeline ────────────────────────────────
+function applyFilters() {
+    let defects = state.raw.defects;
+    let dpmo = state.raw.dpmo;
+
+    // "This Week" client-side date filter (Monday 00:00 through now)
+    if (currentRangeVal === 'thisweek') {
+        const now = new Date();
+        const dow = now.getDay(); // 0=Sun
+        const mondayOffset = dow === 0 ? 6 : dow - 1; // days back to Monday
+        const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - mondayOffset);
+        defects = defects.filter(d => new Date(d.currentTime) >= monday);
+        dpmo = dpmo.filter(d => new Date(d.statusDate) >= monday);
+    }
+
+    // Slicer filters on defects
+    if (state.slicers.locationId)
+        defects = defects.filter(d => d.locationId === state.slicers.locationId);
+    if (state.slicers.futureBuilds)
+        defects = defects.filter(d => d.futureBuilds === state.slicers.futureBuilds);
+    if (state.slicers.fp !== '')
+        defects = defects.filter(d => d.fp !== null && d.fp.toString() === state.slicers.fp);
+
+    // Slicer filters on DPMO
+    if (state.slicers.machineId)
+        dpmo = dpmo.filter(d => d.machineId === state.slicers.machineId);
+    if (state.slicers.fp !== '')
+        dpmo = dpmo.filter(d => d.fp.toString() === state.slicers.fp);
+
+    // Cross-link: machineId slicer filters defects through DPMO batches
+    if (state.slicers.machineId) {
+        const validBatches = new Set(dpmo.map(d => d.batch));
+        defects = defects.filter(d => validBatches.has(d.jobId));
+    }
+
+    // Text filter fields
+    const asmFilter = (document.getElementById('filterAssembly')?.value || '').toLowerCase();
+    const pnFilter = (document.getElementById('filterPartNumber')?.value || '').toLowerCase();
+    if (asmFilter) {
+        defects = defects.filter(d => d.assembly.toLowerCase().includes(asmFilter));
+        dpmo = dpmo.filter(d => d.assembly.toLowerCase().includes(asmFilter));
+    }
+    if (pnFilter)
+        defects = defects.filter(d => d.partNumber.toLowerCase().includes(pnFilter));
+
+    // Cross-filter from chart clicks
+    if (state.crossFilter.defectName)
+        defects = defects.filter(d => d.defectName === state.crossFilter.defectName);
+    if (state.crossFilter.partNumber)
+        defects = defects.filter(d => d.partNumber === state.crossFilter.partNumber);
+    if (state.crossFilter.reference)
+        defects = defects.filter(d => d.reference === state.crossFilter.reference);
+    if (state.crossFilter.packageType)
+        defects = defects.filter(d => d.packageType === state.crossFilter.packageType);
+
+    // Assembly cross-filter (from DPMO table click) - filters both defects and DPMO
+    if (state.crossFilter.assembly) {
+        defects = defects.filter(d => d.assembly === state.crossFilter.assembly);
+        dpmo = dpmo.filter(d => d.assembly === state.crossFilter.assembly);
+    }
+
+    // Batch cross-filter (from DPMO detail table click)
+    if (state.crossFilter.batch) {
+        defects = defects.filter(d => d.jobId === state.crossFilter.batch);
+        dpmo = dpmo.filter(d => d.batch === state.crossFilter.batch);
+    }
+
+    state.filtered.defects = defects;
+    state.filtered.dpmo = dpmo;
+
+    renderAllCharts();
+    renderAllTables();
+    renderFilterPills();
+    updateFilterHighlights();
+}
+
+function clearAllFilters() {
+    state.slicers = { locationId: '', futureBuilds: '', machineId: '', fp: '' };
+    state.crossFilter = { defectName: null, partNumber: null, reference: null, packageType: null, assembly: null, batch: null };
+    document.getElementById('slicerLocation').value = '';
+    document.getElementById('slicerFutureBuilds').value = '';
+    document.getElementById('slicerMachine').value = '';
+    document.getElementById('slicerFp').value = '';
+    document.getElementById('filterAssembly').value = '';
+    document.getElementById('filterPartNumber').value = '';
+    applyFilters();
+}
+
+function removeCrossFilter(key) {
+    state.crossFilter[key] = null;
+    applyFilters();
+}
+
+function renderFilterPills() {
+    const container = document.getElementById('filterPills');
+    const pills = [];
+    if (state.crossFilter.defectName) pills.push(`<span class="filter-pill" onclick="removeCrossFilter('defectName')">Type: ${esc(state.crossFilter.defectName)} <span class="x">&times;</span></span>`);
+    if (state.crossFilter.partNumber) pills.push(`<span class="filter-pill" onclick="removeCrossFilter('partNumber')">Part: ${esc(state.crossFilter.partNumber)} <span class="x">&times;</span></span>`);
+    if (state.crossFilter.reference) pills.push(`<span class="filter-pill" onclick="removeCrossFilter('reference')">Ref: ${esc(state.crossFilter.reference)} <span class="x">&times;</span></span>`);
+    if (state.crossFilter.packageType) pills.push(`<span class="filter-pill" onclick="removeCrossFilter('packageType')">Pkg: ${esc(state.crossFilter.packageType)} <span class="x">&times;</span></span>`);
+    if (state.crossFilter.assembly) pills.push(`<span class="filter-pill" onclick="removeCrossFilter('assembly')">Assy: ${esc(state.crossFilter.assembly)} <span class="x">&times;</span></span>`);
+    if (state.crossFilter.batch) pills.push(`<span class="filter-pill" onclick="removeCrossFilter('batch')">Batch: ${esc(state.crossFilter.batch)} <span class="x">&times;</span></span>`);
+    container.innerHTML = pills.join('');
+}
+
+function updateFilterHighlights() {
+    document.getElementById('panelDefectType').classList.toggle('active-filter', !!state.crossFilter.defectName);
+    document.getElementById('panelPartNumber').classList.toggle('active-filter', !!state.crossFilter.partNumber);
+    document.getElementById('panelReference').classList.toggle('active-filter', !!state.crossFilter.reference);
+    document.getElementById('panelPackageType').classList.toggle('active-filter', !!state.crossFilter.packageType);
+    document.getElementById('panelDpmoSummary').classList.toggle('active-filter', !!state.crossFilter.assembly);
+}
+
+// ── Chart Initialization ───────────────────────────
+Chart.register(ChartDataLabels);
+
+function initCharts() {
+    charts.defectType = createChart('chartDefectType', 'bar', { indexAxis: 'x' });
+    charts.partNumber = createChart('chartPartNumber', 'bar', { indexAxis: 'y' });
+    charts.reference = createChart('chartReference', 'bar', { indexAxis: 'y' });
+    charts.packageType = createChart('chartPackageType', 'bar', { indexAxis: 'y' });
+}
+
+function createChart(canvasId, type, opts = {}) {
+    const ctx = document.getElementById(canvasId).getContext('2d');
+    return new Chart(ctx, {
+        type,
+        data: { labels: [], datasets: [] },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            indexAxis: opts.indexAxis || 'x',
+            plugins: {
+                legend: {
+                    display: true, position: 'bottom',
+                    labels: { boxWidth: 10, font: { size: 9 }, padding: 6 },
+                    onClick: (e, legendItem, legend) => {
+                        const clickedOp = legendItem.text;
+                        if (e.native.ctrlKey) {
+                            // Ctrl+click: toggle this operation
+                            opVisibility[clickedOp] = !opVisibility[clickedOp];
+                        } else {
+                            // Normal click: isolate or show all
+                            const allOps = Object.keys(opVisibility);
+                            const onlyThisVisible = allOps.every(op => op === clickedOp ? opVisibility[op] : !opVisibility[op]);
+                            allOps.forEach(op => { opVisibility[op] = onlyThisVisible ? true : op === clickedOp; });
+                        }
+                        syncOpVisibility();
+                    }
+                },
+                tooltip: { enabled: false, external: externalTooltipHandler },
+                datalabels: {
+                    display: function(ctx) {
+                        // Only show label on last visible dataset (topmost stack segment)
+                        const chart = ctx.chart;
+                        const dsIndex = ctx.datasetIndex;
+                        const lastVisible = chart.data.datasets.reduce((last, ds, i) => chart.isDatasetVisible(i) ? i : last, -1);
+                        return dsIndex === lastVisible;
+                    },
+                    anchor: opts.indexAxis === 'y' ? 'end' : 'end',
+                    align: opts.indexAxis === 'y' ? 'right' : 'top',
+                    formatter: function(value, ctx) {
+                        // Sum all visible datasets for this bar index
+                        let total = 0;
+                        ctx.chart.data.datasets.forEach((ds, i) => {
+                            if (ctx.chart.isDatasetVisible(i)) total += ds.data[ctx.dataIndex] || 0;
+                        });
+                        return total;
+                    },
+                    font: { size: 9, weight: 'bold' },
+                    color: '#444',
+                    padding: 2
+                }
+            },
+            scales: {
+                x: { stacked: true, ticks: { font: { size: 9 }, maxRotation: 55, autoSkip: false }, grid: { display: opts.indexAxis !== 'y' } },
+                y: { stacked: true, ticks: { font: { size: 9 }, autoSkip: false }, grid: { display: opts.indexAxis === 'y' } }
+            },
+            onClick: (event, elements) => {
+                if (!elements.length) return;
+                const chart = event.chart;
+                const idx = elements[0].index;
+                const label = chart.data.labels[idx];
+                const filterKey = chart.canvas.id === 'chartDefectType' ? 'defectName'
+                    : chart.canvas.id === 'chartPartNumber' ? 'partNumber'
+                    : chart.canvas.id === 'chartReference' ? 'reference'
+                    : 'packageType';
+                state.crossFilter[filterKey] = state.crossFilter[filterKey] === label ? null : label;
+                applyFilters();
+            }
+        }
+    });
+}
+
+// ── Chart Rendering ────────────────────────────────
+function renderAllCharts() {
+    renderDefectTypeChart();
+    renderBarChart(charts.partNumber, 'partNumber', 'partNumber');
+    renderBarChart(charts.reference, 'reference', 'reference');
+    renderBarChart(charts.packageType, 'packageType', 'packageType');
+}
+
+function syncOpVisibility() {
+    [charts.defectType, charts.partNumber, charts.reference, charts.packageType].forEach(chart => {
+        if (!chart) return;
+        chart.data.datasets.forEach((ds, i) => {
+            chart.setDatasetVisibility(i, opVisibility[ds.label] !== false);
+        });
+        chart.update();
+    });
+}
+
+function renderDefectTypeChart() {
+    renderStackedChart(charts.defectType, 'defectName', 'defectName', 50);
+}
+
+function renderBarChart(chart, field, crossFilterKey) {
+    renderStackedChart(chart, field, crossFilterKey, 30);
+}
+
+function renderStackedChart(chart, field, crossFilterKey, maxLabels) {
+    const defects = state.filtered.defects;
+    const activeFilter = state.crossFilter[crossFilterKey];
+    const escapeSet = crossFilterKey === 'partNumber' ? getEscapePartNumbers() : null;
+
+    // Count totals per label for sorting
+    const totals = {};
+    defects.forEach(d => {
+        const val = d[field];
+        if (val) totals[val] = (totals[val] || 0) + 1;
+    });
+    const labels = Object.entries(totals).sort((a, b) => b[1] - a[1]).slice(0, maxLabels).map(s => s[0]);
+
+    // Count per label per operation
+    const opCounts = {}; // { operation: { label: count } }
+    defects.forEach(d => {
+        const val = d[field];
+        if (!val || !labels.includes(val)) return;
+        const op = d.locationId || 'Unknown';
+        if (!opCounts[op]) opCounts[op] = {};
+        opCounts[op][val] = (opCounts[op][val] || 0) + 1;
+    });
+
+    // Build one dataset per operation
+    const operations = Object.keys(opCounts).sort();
+    const datasets = operations.map(op => {
+        const color = OP_COLORS[op] || '#94a3b8';
+        return {
+            label: op,
+            data: labels.map(l => opCounts[op][l] || 0),
+            backgroundColor: labels.map(l => {
+                if (activeFilter && l !== activeFilter) return color + '4D';
+                return color;
+            }),
+            borderColor: labels.map(l => {
+                if (activeFilter && l === activeFilter) return '#1a1a2e';
+                if (escapeSet && escapeSet.has(l.toLowerCase())) return '#dc2626';
+                return 'transparent';
+            }),
+            borderWidth: labels.map(l => {
+                if (activeFilter && l === activeFilter) return 2;
+                if (escapeSet && escapeSet.has(l.toLowerCase())) return 2;
+                return 0;
+            })
+        };
+    });
+
+    // Initialize global op visibility for any new operations
+    operations.forEach(op => { if (!(op in opVisibility)) opVisibility[op] = true; });
+
+    chart.data.labels = labels;
+    chart.data.datasets = datasets;
+
+    // Apply global operation visibility
+    datasets.forEach((ds, i) => {
+        chart.setDatasetVisibility(i, opVisibility[ds.label] !== false);
+    });
+
+    // Cap bar thickness so single bars don't fill the whole chart
+    chart.options.datasets = { bar: { maxBarThickness: 60 } };
+
+    // Dynamic container sizing for scrollable charts
+    const isHorizontal = chart.options.indexAxis === 'y';
+    const barSize = 30; // px per bar - 10 visible in panel, scroll for rest
+    const minSize = 200;
+    const chartContainer = chart.canvas.closest('.chart-container');
+
+    if (isHorizontal) {
+        // Horizontal bars: make container taller, panel-body scrolls vertically
+        const neededHeight = Math.max(minSize, labels.length * barSize + 60);
+        chartContainer.style.height = neededHeight + 'px';
+    } else {
+        // Vertical bars: make container wider, panel-body scrolls horizontally
+        const panelWidth = chartContainer.parentElement.clientWidth;
+        const neededWidth = Math.max(panelWidth, labels.length * barSize + 80);
+        chartContainer.style.width = neededWidth + 'px';
+        chartContainer.style.height = '100%';
+    }
+
+    chart.update('none');
+}
+
+// ── External Tooltip (chart hover) ─────────────────
+function externalTooltipHandler(context) {
+    const { chart, tooltip } = context;
+    const ttEl = document.getElementById('chartTooltip');
+
+    if (tooltip.opacity === 0 && !altHeld) {
+        ttEl.style.display = 'none';
+        return;
+    }
+    if (tooltip.opacity === 0 && altHeld) {
+        return; // Keep tooltip visible when Alt is held
+    }
+
+    const idx = tooltip.dataPoints?.[0]?.dataIndex;
+    if (idx === undefined) return;
+
+    const label = chart.data.labels[idx];
+    const count = chart.data.datasets[0].data[idx];
+    const filterField = chart.canvas.id === 'chartDefectType' ? 'defectName'
+        : chart.canvas.id === 'chartPartNumber' ? 'partNumber'
+        : chart.canvas.id === 'chartReference' ? 'reference'
+        : 'packageType';
+
+    renderDefaultTooltip(label, count, filterField);
+
+    const rect = chart.canvas.getBoundingClientRect();
+    ttEl.style.display = 'block';
+    ttEl.style.left = (rect.left + tooltip.caretX + 10) + 'px';
+    ttEl.style.top = (rect.top + tooltip.caretY) + 'px';
+}
+
+// Build a lookup map from DPMO data: batch|identifier -> dpmo record (for machine cross-ref)
+function getDpmoMachineMap() {
+    if (!state._dpmoMachineMap) {
+        state._dpmoMachineMap = {};
+        state.raw.dpmo.forEach(d => {
+            const key = d.batch + '|' + d.identifier;
+            if (!state._dpmoMachineMap[key]) state._dpmoMachineMap[key] = d;
+        });
+    }
+    return state._dpmoMachineMap;
+}
+// Invalidate cache when DPMO data reloads
+const _origApplyFilters = applyFilters;
+
+function getMachinesForDefect(defect) {
+    const map = getDpmoMachineMap();
+    return map[defect.jobId + '|' + defect.barcode] || null;
+}
+
+// Placement cache: batch -> { partNumber -> { workstation, slot } }
+const _placementCache = {};
+
+async function ensurePlacementsLoaded(defects) {
+    const batches = [...new Set(defects.map(d => d.jobId).filter(Boolean))];
+    const missing = batches.filter(b => !(b in _placementCache));
+    if (missing.length === 0) return;
+    // Pick a barcode from each missing batch to resolve panel SN
+    await Promise.all(missing.map(async batch => {
+        const barcode = defects.find(d => d.jobId === batch)?.barcode;
+        if (!barcode) { _placementCache[batch] = {}; return; }
+        try {
+            const resp = await fetch(`/api/paretos/placements?batch=${encodeURIComponent(batch)}&barcode=${encodeURIComponent(barcode)}`);
+            const data = await resp.json();
+            const map = {};
+            (data.placements || []).forEach(p => {
+                const key = p.partNumber.toLowerCase() + '|' + (p.recipeName.toLowerCase().includes('top') ? 'top' : 'bot');
+                const cleanSlot = (p.slot || '').replace(/\s*-\s*$/, '').trim();
+                if (!map[key]) map[key] = { workstation: p.workstation, slot: cleanSlot };
+            });
+            _placementCache[batch] = map;
+        } catch { _placementCache[batch] = {}; }
+    }));
+}
+
+function getPlacementInfo(defect) {
+    const cache = _placementCache[defect.jobId];
+    if (!cache) return null;
+    const loc = (defect.locationId || '').toLowerCase();
+    const side = loc.includes('bottom') ? 'bot' : 'top';
+    return cache[defect.partNumber.toLowerCase() + '|' + side] || null;
+}
+
+function formatMachineInfo(dpmoRec, locationId, placement) {
+    const parts = [];
+    if (placement) {
+        parts.push(esc(placement.workstation));
+        if (placement.slot) parts.push('slot ' + esc(placement.slot.replace(/\s*-\s*$/, '')));
+    } else if (dpmoRec) {
+        const loc = (locationId || '').toLowerCase();
+        const isTop = loc.includes('top');
+        const isBottom = loc.includes('bottom');
+        if ((isTop || (!isTop && !isBottom)) && dpmoRec.smtTopMachine) parts.push(esc(dpmoRec.smtTopMachine));
+        else if (isBottom && dpmoRec.smtBottomMachine) parts.push(esc(dpmoRec.smtBottomMachine));
+    }
+    return parts.join(' ');
+}
+
+function renderDefaultTooltip(label, count, filterField) {
+    const details = state.filtered.defects
+        .filter(d => d[filterField] === label);
+
+    function buildTooltipHtml() {
+        return `
+        <table>
+            <thead><tr><th>Barcode</th><th>Part</th><th>Ref</th><th>Defect</th><th>Op</th><th>Machine</th><th>Slot</th></tr></thead>
+            <tbody>${details.map(d => {
+                const isAoi = d.locationId?.toLowerCase().includes('aoi');
+                const isXray = d.locationId?.toLowerCase().includes('x-ray') || d.locationId?.toLowerCase().includes('x-Ray');
+                const imgIcon = isAoi ? '&#128247;' : isXray ? '&#9762;' : '';
+                const dpmoRec = getMachinesForDefect(d);
+                const placement = getPlacementInfo(d);
+                const machine = placement?.workstation || (dpmoRec ? (d.locationId?.toLowerCase().includes('bottom') ? dpmoRec.smtBottomMachine : dpmoRec.smtTopMachine) : '');
+                const slot = placement?.slot?.replace(/\s*-\s*$/, '') || '';
+                return `<tr>
+                    <td><span class="barcode-link" onclick="event.stopPropagation(); showDefectImage('${esc(d.barcode)}', '${esc(d.locationId)}')">${imgIcon} ${esc(d.barcode)}</span></td>
+                    <td>${esc(d.partNumber)}</td>
+                    <td>${esc(d.reference)}</td>
+                    <td>${esc(d.defectName)}</td>
+                    <td style="font-size:10px;color:#888;">${esc(d.locationId)}</td>
+                    <td style="font-size:10px;color:#555;">${esc(machine || '')}</td>
+                    <td style="font-size:10px;color:#888;">${esc(slot)}</td>
+                </tr>`;
+            }).join('')}
+            </tbody>
+        </table>
+        `;
+    }
+
+    document.getElementById('ttHeader').textContent = `${label} (${count} defects)`;
+    document.getElementById('ttBody').innerHTML = buildTooltipHtml();
+
+    // Lazy-load placement data for visible batches, then re-render with slot info
+    ensurePlacementsLoaded(details).then(() => {
+        document.getElementById('ttBody').innerHTML = buildTooltipHtml();
+    });
+}
+
+function renderMcabTooltip(label, filterField) {
+    // Find MCAB issues matching this label
+    let issues = [];
+    if (filterField === 'partNumber') {
+        issues = getMcabForPartNumber(label);
+    } else if (filterField === 'defectName') {
+        // Show issues for all part numbers in the filtered defects with this defect name
+        const parts = [...new Set(state.filtered.defects.filter(d => d.defectName === label).map(d => d.partNumber))];
+        issues = state.raw.mcab.filter(m => parts.includes(m.partNumber));
+    } else {
+        // For reference/packagetype, get assemblies from filtered defects
+        const asms = [...new Set(state.filtered.defects.filter(d => d[filterField] === label).map(d => d.assembly))];
+        issues = state.raw.mcab.filter(m => asms.includes(m.assembly));
+    }
+
+    const header = document.getElementById('ttHeader');
+    header.textContent = `MCAB: ${label} (${issues.length} issue${issues.length !== 1 ? 's' : ''})`;
+
+    if (issues.length === 0) {
+        document.getElementById('ttBody').innerHTML = '<div style="padding:12px;color:#999;text-align:center;">No MCAB issues</div>';
+        return;
+    }
+
+    // Sort: active first, then by date
+    issues.sort((a, b) => (b.active ? 1 : 0) - (a.active ? 1 : 0) || new Date(b.dateOpened || 0) - new Date(a.dateOpened || 0));
+
+    document.getElementById('ttBody').innerHTML = `<div class="tt-mcab">${issues.slice(0, 8).map(m => {
+        const typeClass = m.type?.toLowerCase() === 'escape' ? 'type-escape' : 'type-other';
+        const status = m.active ? '<b style="color:#dc2626">OPEN</b>' : '<span style="color:#666">Closed</span>';
+        const date = m.dateOpened ? new Date(m.dateOpened).toLocaleDateString() : '';
+        const trLink = m.troubleshootReportId ? `<a href="https://operateease.naii.com/history" target="_blank" style="color:#3b82f6;font-size:10px;">TR-${m.troubleshootReportId}</a>` : '';
+        return `<div class="tt-mcab-item">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+                <span class="issue-type ${typeClass}">${esc(m.type || 'unknown')}</span>
+                ${status} ${trLink}
+            </div>
+            <div style="margin-top:3px;"><b>${esc(m.assembly)}</b> ${esc(m.partNumber)} ${esc(m.references)}</div>
+            <div style="margin-top:2px;color:#555;">${esc(m.problemDescription)}</div>
+            <div style="margin-top:2px;color:#888;font-size:10px;">${date}${m.owner ? ' | ' + esc(m.owner) : ''}</div>
+        </div>`;
+    }).join('')}</div>`;
+}
+
+function renderImageTooltip(label, filterField) {
+    // Find MCAB issues with TroubleshootReportId for this label
+    let issues = [];
+    if (filterField === 'partNumber') {
+        issues = getMcabForPartNumber(label).filter(m => m.troubleshootReportId);
+    } else {
+        const parts = [...new Set(state.filtered.defects.filter(d => d[filterField] === label).map(d => d.partNumber))];
+        issues = state.raw.mcab.filter(m => parts.includes(m.partNumber) && m.troubleshootReportId);
+    }
+
+    document.getElementById('ttHeader').textContent = `Images: ${label}`;
+
+    if (issues.length === 0) {
+        document.getElementById('ttBody').innerHTML = `
+            <div style="padding:16px;text-align:center;color:#999;">
+                <div style="font-size:24px;margin-bottom:8px;">&#128247;</div>
+                <div>No troubleshoot reports available</div>
+                <div style="font-size:10px;margin-top:4px;">Images available for items with TroubleshootReportID in MCAB</div>
+            </div>`;
+        return;
+    }
+
+    document.getElementById('ttBody').innerHTML = issues.slice(0, 5).map(m => `
+        <div class="tt-mcab-item">
+            <div><b>${esc(m.assembly)}</b> - ${esc(m.partNumber)} ${esc(m.references)}</div>
+            <div style="margin-top:4px;">
+                <a href="https://operateease.naii.com/history" target="_blank"
+                   style="display:inline-block;padding:4px 10px;background:#3b82f6;color:#fff;border-radius:4px;text-decoration:none;font-size:11px;">
+                    View TR-${m.troubleshootReportId} on OperateEase
+                </a>
+            </div>
+            <div style="margin-top:2px;color:#888;font-size:10px;">${esc(m.problemDescription).substring(0,80)}</div>
+        </div>
+    `).join('');
+}
+
+// Hide tooltip when mouse leaves chart area
+document.querySelectorAll('canvas').forEach(canvas => {
+    canvas.addEventListener('mouseleave', () => {
+        if (!altHeld) document.getElementById('chartTooltip').style.display = 'none';
+    });
+});
+
+// ── Table Rendering ────────────────────────────────
+function renderAllTables() {
+    renderDpmoSummaryTable();
+    renderDpmoDetailTable();
+    renderFutureBuildsTable();
+    renderNotesTable();
+}
+
+function renderDpmoSummaryTable() {
+    const dpmo = state.filtered.dpmo;
+    // Scope DPMO to assemblies that exist in filtered defects (so slicer cross-filtering works)
+    const defectAssemblies = new Set(state.filtered.defects.map(d => d.assembly));
+    const scopedDpmo = defectAssemblies.size > 0 ? dpmo.filter(d => defectAssemblies.has(d.assembly)) : dpmo;
+    // DPMO = SUM(defectcount) / SUM(opportunitycount) * 1,000,000
+    const groups = {};
+    scopedDpmo.forEach(d => {
+        if (!groups[d.assembly]) groups[d.assembly] = { units: new Set(), defects: 0, opp: 0 };
+        const g = groups[d.assembly];
+        g.units.add(d.identifier);
+        g.defects += d.defectCount;
+        g.opp += d.opportunityCount;
+    });
+
+    const rows = Object.entries(groups)
+        .map(([asm, g]) => ({
+            assembly: asm,
+            units: g.units.size,
+            dpmo: g.opp > 0 ? Math.round((g.defects / g.opp) * 1000000) : 0
+        }))
+        .sort((a, b) => b.dpmo - a.dpmo);
+
+    // Totals
+    let totalUnits = 0, totalDefects = 0, totalOpp = 0;
+    Object.values(groups).forEach(g => {
+        totalUnits += g.units.size;
+        totalDefects += g.defects;
+        totalOpp += g.opp;
+    });
+    const totalDpmo = totalOpp > 0 ? Math.round((totalDefects / totalOpp) * 1000000) : 0;
+
+    const sortedRows = applySortToRows(rows, 'dpmoSummary');
+    const activeAsm = state.crossFilter.assembly;
+    const escAsm = getEscapeAssemblies();
+    const tbody = document.getElementById('tbodyDpmoSummary');
+    tbody.innerHTML = sortedRows.map((r, i) => {
+        const hasEscape = escAsm.has(r.assembly.toLowerCase()) || [...escAsm].some(e => e.startsWith(r.assembly.toLowerCase()) || r.assembly.toLowerCase().startsWith(e));
+        return `
+        <tr class="clickable-row${activeAsm === r.assembly ? ' selected-row' : ''}${hasEscape ? ' escape-row' : ''}" data-assembly="${encodeURIComponent(r.assembly)}">
+            <td>${esc(r.assembly)}${hasEscape ? '<span class="escape-badge">ESC</span>' : ''}</td><td class="num">${r.units}</td><td class="num">${r.dpmo.toLocaleString()}</td>
+        </tr>`;
+    }).join('') + `
+        <tr class="totals-row"><td>Total</td><td class="num">${totalUnits}</td><td class="num">${totalDpmo.toLocaleString()}</td></tr>`;
+
+}
+
+// Delegated event handlers for DPMO summary table (survives innerHTML rebuilds)
+(function() {
+    const tbody = document.getElementById('tbodyDpmoSummary');
+    tbody.addEventListener('click', (e) => {
+        const row = e.target.closest('.clickable-row');
+        if (!row) return;
+        const asm = decodeURIComponent(row.dataset.assembly);
+        state.crossFilter.assembly = state.crossFilter.assembly === asm ? null : asm;
+        applyFilters();
+    });
+    tbody.addEventListener('mouseenter', (e) => {
+        const row = e.target.closest('.clickable-row');
+        if (!row) return;
+        const asm = decodeURIComponent(row.dataset.assembly);
+        clearTimeout(window._ttHideTimer);
+        showAssemblyMcabTooltip(asm, row);
+    }, true);
+    tbody.addEventListener('mouseover', (e) => {
+        const row = e.target.closest('.clickable-row');
+        if (!row) return;
+        const asm = decodeURIComponent(row.dataset.assembly);
+        clearTimeout(window._ttHideTimer);
+        showAssemblyMcabTooltip(asm, row);
+    });
+    tbody.addEventListener('mouseout', (e) => {
+        if (altHeld) return; // Alt held = tooltip pinned
+        const row = e.target.closest('.clickable-row');
+        const related = e.relatedTarget?.closest?.('.clickable-row');
+        if (row && row !== related) {
+            window._ttHideTimer = setTimeout(() => {
+                if (!altHeld) document.getElementById('chartTooltip').style.display = 'none';
+            }, 300);
+        }
+    });
+})();
+
+function showAssemblyMcabTooltip(assembly, rowEl) {
+    const ttEl = document.getElementById('chartTooltip');
+    const activeIssues = getMcabForAssembly(assembly).filter(m => m.active);
+    const escapes = activeIssues.filter(m => m.type?.toLowerCase() === 'escape');
+    const other = activeIssues.filter(m => m.type?.toLowerCase() !== 'escape');
+
+    document.getElementById('ttHeader').innerHTML = `<span>${esc(assembly)}</span><button onclick="event.stopPropagation(); openNewMcabForm('${encodeURIComponent(assembly)}')" style="margin-left:auto;padding:2px 8px;border:1px solid #3b82f6;border-radius:3px;background:#eff6ff;color:#3b82f6;cursor:pointer;font-size:10px;font-weight:600;">+ New Issue</button>`;
+
+    if (activeIssues.length === 0) {
+        document.getElementById('ttBody').innerHTML = '<div style="padding:12px;color:#999;text-align:center;">No open MCAB issues for this assembly</div>';
+    } else {
+        let html = '';
+
+        // Escapes section
+        if (escapes.length > 0) {
+            escapes.sort((a, b) => new Date(b.dateOpened || 0) - new Date(a.dateOpened || 0));
+            html += `<div style="padding:4px 8px;background:#fee2e2;color:#991b1b;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;">Open Escapes (${escapes.length})</div>`;
+            html += escapes.map(m => renderMcabItem(m)).join('');
+        }
+
+        // Other MCAB section
+        if (other.length > 0) {
+            other.sort((a, b) => new Date(b.dateOpened || 0) - new Date(a.dateOpened || 0));
+            html += `<div style="padding:4px 8px;background:#f3f4f6;color:#374151;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;${escapes.length ? 'border-top:2px solid #e5e7eb;' : ''}">Open Process Issues (${other.length})</div>`;
+            html += other.map(m => renderMcabItem(m)).join('');
+        }
+
+        document.getElementById('ttBody').innerHTML = html;
+    }
+
+    ttEl.style.display = 'block';
+    const rect = rowEl.getBoundingClientRect();
+    const ttWidth = 450;
+    ttEl.style.left = Math.max(8, rect.left - ttWidth - 8) + 'px';
+    ttEl.style.top = Math.min(rect.top, window.innerHeight - 400) + 'px';
+}
+
+function renderMcabItem(m) {
+    const date = m.dateOpened ? new Date(m.dateOpened).toLocaleDateString() : '';
+    const imgBtn = m.troubleshootReportId
+        ? ` <button onclick="event.stopPropagation(); loadTrImages(${m.troubleshootReportId}, this)" style="background:#3b82f6;color:#fff;border:none;border-radius:3px;padding:2px 6px;font-size:10px;cursor:pointer;">&#128247; TR-${m.troubleshootReportId}</button>`
+        : '';
+    const closeBtn = `<button onclick="event.stopPropagation(); closeMcabIssue(${m.issueId}, this)" style="background:none;border:1px solid #d0d0d0;border-radius:3px;padding:1px 6px;font-size:9px;cursor:pointer;color:#666;" title="Close this issue">Close</button>`;
+    return `<div class="tt-mcab-item">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
+            <span style="font-size:10px;color:#dc2626;font-weight:600;">OPEN</span>
+            <span style="display:flex;gap:4px;align-items:center;">${imgBtn} ${closeBtn}</span>
+        </div>
+        <div style="margin-top:3px;"><b>${esc(m.partNumber)}</b> ${esc(m.references)}</div>
+        <div style="margin-top:2px;color:#555;">${esc(m.problemDescription)}</div>
+        <div style="margin-top:2px;color:#888;font-size:10px;">${date}${m.owner ? ' | ' + esc(m.owner) : ''}</div>
+        <div class="tr-images-container" data-trid="${m.troubleshootReportId || ''}"></div>
+    </div>`;
+}
+
+// Fetch and display troubleshoot images from OperateEase API
+const trImageCache = {};
+async function loadTrImages(trId, btnEl) {
+    const container = btnEl.closest('.tt-mcab-item').querySelector('.tr-images-container');
+    if (container.dataset.loaded === 'true') {
+        container.style.display = container.style.display === 'none' ? 'block' : 'none';
+        return;
+    }
+
+    btnEl.textContent = 'Loading...';
+    btnEl.disabled = true;
+
+    try {
+        // First get the troubleshoot record to find image IDs
+        if (!trImageCache[trId]) {
+            const resp = await fetch('/api/paretos/troubleshoot');
+            const all = await resp.json();
+            const record = all.find(r => r.TestEngTroubleShootId === trId);
+            trImageCache[trId] = record?.TestEngTroubleShootImage || [];
+        }
+
+        const imageRefs = trImageCache[trId];
+        if (imageRefs.length === 0) {
+            container.innerHTML = '<div style="padding:4px;color:#999;font-size:10px;">No images attached</div>';
+            container.dataset.loaded = 'true';
+            btnEl.innerHTML = '&#128247; TR-' + trId;
+            btnEl.disabled = false;
+            return;
+        }
+
+        // Fetch each image
+        let imagesHtml = '';
+        for (const imgRef of imageRefs.slice(0, 4)) {
+            const imgResp = await fetch(`/api/paretos/troubleshoot/image/${imgRef.TestEngTroubleShootImageId}`);
+            const imgData = await imgResp.json();
+            if (imgData?.Base64Image) {
+                imagesHtml += `<img src="${imgData.Base64Image}" style="max-width:100%;max-height:180px;border:1px solid #d0d0d0;border-radius:4px;margin:4px 0;cursor:pointer;" onclick="event.stopPropagation(); showImageModal('${imgData.Base64Image.replace(/'/g, '')}')">`;
+            }
+        }
+
+        container.innerHTML = imagesHtml || '<div style="padding:4px;color:#999;font-size:10px;">No images available</div>';
+        container.dataset.loaded = 'true';
+    } catch (err) {
+        container.innerHTML = `<div style="padding:4px;color:#dc2626;font-size:10px;">Error loading images: ${esc(err.message)}</div>`;
+        console.error('TR image load error:', err);
+    }
+
+    btnEl.innerHTML = '&#128247; TR-' + trId;
+    btnEl.disabled = false;
+}
+
+let zoomLevel = 1;
+let imgNaturalW = 0, imgNaturalH = 0;
+function showImageModal(base64Src) {
+    zoomLevel = 1;
+    document.getElementById('modalTitle').innerHTML = `
+        <span>Troubleshoot Image</span>
+        <div class="zoom-controls">
+            <button onclick="zoomImage(-0.25)">-</button>
+            <span id="zoomLabel">100%</span>
+            <button onclick="zoomImage(0.25)">+</button>
+            <button onclick="zoomImage(0, true)" style="font-size:12px;width:auto;padding:0 8px;">Fit</button>
+        </div>`;
+    document.getElementById('modalBody').innerHTML = `
+        <div class="zoom-container" id="zoomContainer"
+             onwheel="event.preventDefault(); zoomImage(event.deltaY < 0 ? 0.15 : -0.15);"
+             onmousedown="startDrag(event)" onmousemove="doDrag(event)"
+             onmouseup="stopDrag()" onmouseleave="stopDrag()">
+            <img id="zoomImg" src="${base64Src}" draggable="false" style="user-select:none;">
+        </div>`;
+    document.getElementById('imageModal').classList.add('open');
+
+    const img = document.getElementById('zoomImg');
+    img.onload = () => { zoomImage(0, true); };
+}
+
+let isDragging = false, dragStartX = 0, dragStartY = 0, scrollStartX = 0, scrollStartY = 0;
+function startDrag(e) {
+    const container = document.getElementById('zoomContainer');
+    if (!container) return;
+    isDragging = true;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    scrollStartX = container.scrollLeft;
+    scrollStartY = container.scrollTop;
+    container.style.cursor = 'grabbing';
+    e.preventDefault();
+}
+function doDrag(e) {
+    if (!isDragging) return;
+    const container = document.getElementById('zoomContainer');
+    if (!container) return;
+    container.scrollLeft = scrollStartX - (e.clientX - dragStartX);
+    container.scrollTop = scrollStartY - (e.clientY - dragStartY);
+}
+function stopDrag() {
+    isDragging = false;
+    const container = document.getElementById('zoomContainer');
+    if (container) container.style.cursor = 'grab';
+}
+
+function zoomImage(delta, reset) {
+    const container = document.getElementById('zoomContainer');
+    const img = document.getElementById('zoomImg');
+    if (!img || !container) return;
+
+    if (reset) { zoomLevel = 1; }
+    else { zoomLevel = Math.max(0.25, Math.min(5, zoomLevel + delta)); }
+
+    const containerW = container.clientWidth;
+    if (zoomLevel <= 1) {
+        img.style.width = '100%';
+        img.style.height = 'auto';
+    } else {
+        img.style.width = (containerW * zoomLevel) + 'px';
+        img.style.height = 'auto';
+    }
+    document.getElementById('zoomLabel').textContent = Math.round(zoomLevel * 100) + '%';
+}
+
+function showAssemblyImageTooltip(assembly, event) {
+    const ttEl = document.getElementById('chartTooltip');
+    const issues = getMcabForAssembly(assembly).filter(m => m.troubleshootReportId);
+
+    document.getElementById('ttHeader').textContent = `Images: ${assembly}`;
+
+    if (issues.length === 0) {
+        document.getElementById('ttBody').innerHTML = `
+            <div style="padding:16px;text-align:center;color:#999;">
+                <div style="font-size:24px;margin-bottom:8px;">&#128247;</div>
+                <div>No troubleshoot reports for this assembly</div>
+            </div>`;
+    } else {
+        document.getElementById('ttBody').innerHTML = issues.slice(0, 5).map(m => `
+            <div class="tt-mcab-item">
+                <div><b>${esc(m.partNumber)}</b> ${esc(m.references)}</div>
+                <div style="margin-top:4px;">
+                    <a href="https://operateease.naii.com/history" target="_blank"
+                       style="display:inline-block;padding:4px 10px;background:#3b82f6;color:#fff;border-radius:4px;text-decoration:none;font-size:11px;">
+                        View TR-${m.troubleshootReportId} on OperateEase
+                    </a>
+                </div>
+                <div style="margin-top:2px;color:#888;font-size:10px;">${esc(m.problemDescription).substring(0,80)}</div>
+            </div>
+        `).join('');
+    }
+
+    ttEl.style.display = 'block';
+    const rect = event.target.closest('tr').getBoundingClientRect();
+    ttEl.style.left = (rect.right + 8) + 'px';
+    ttEl.style.top = rect.top + 'px';
+}
+
+function renderDpmoDetailTable() {
+    const dpmo = state.filtered.dpmo;
+    const defectAssemblies = new Set(state.filtered.defects.map(d => d.assembly));
+    const scopedDpmo = defectAssemblies.size > 0 ? dpmo.filter(d => defectAssemblies.has(d.assembly)) : dpmo;
+    const groups = {};
+    scopedDpmo.forEach(d => {
+        const key = `${d.assembly}|${d.batch}`;
+        if (!groups[key]) groups[key] = { assembly: d.assembly, batch: d.batch, defects: 0, opp: 0, machineId: d.machineId || '', machineName: d.machineName || '' };
+        const g = groups[key];
+        g.defects += d.defectCount;
+        g.opp += d.opportunityCount;
+        if (d.machineId) g.machineId = d.machineId;
+        if (d.machineName) g.machineName = d.machineName;
+    });
+
+    const rows = Object.values(groups)
+        .map(g => ({
+            ...g,
+            dpmo: g.opp > 0 ? Math.round((g.defects / g.opp) * 1000000) : 0
+        }))
+        .sort((a, b) => b.dpmo - a.dpmo)
+        .slice(0, 50);
+
+    const sortedRows = applySortToRows(rows, 'dpmoDetail');
+    const activeBatch = state.crossFilter.batch;
+    const tbody = document.getElementById('tbodyDpmoDetail');
+    tbody.innerHTML = sortedRows.map(r => `
+        <tr class="clickable-row${activeBatch === r.batch ? ' selected-row' : ''}" data-batch="${encodeURIComponent(r.batch)}">
+            <td>${esc(r.assembly)}</td><td>${esc(r.batch)}</td><td class="num">${r.dpmo.toLocaleString()}</td><td>${esc(r.machineId)}</td><td style="font-size:11px;color:#666;">${esc(r.machineName)}</td>
+        </tr>
+    `).join('');
+
+    tbody.querySelectorAll('.clickable-row').forEach(row => {
+        row.addEventListener('click', () => {
+            const batch = decodeURIComponent(row.dataset.batch);
+            state.crossFilter.batch = state.crossFilter.batch === batch ? null : batch;
+            applyFilters();
+        });
+    });
+}
+
+function renderFutureBuildsTable() {
+    // Filter future builds to assemblies present in filtered defects
+    const assemblies = new Set(state.filtered.defects.map(d => d.assembly));
+    const builds = state.raw.futureBuilds.filter(b => assemblies.has(b.itemId));
+
+    document.getElementById('tbodyFutureBuilds').innerHTML = builds.length
+        ? builds.map(b => `
+            <tr><td>${esc(b.currentStatus)}</td><td>${esc(b.prodId)}</td><td class="num">${b.qtyScheduled}</td></tr>
+        `).join('')
+        : '<tr><td colspan="3" style="text-align:center;color:#999;padding:20px;">No matching builds</td></tr>';
+}
+
+function renderNotesTable() {
+    // prodId = batch number. Filter by batches present in filtered data.
+    const batches = new Set(state.filtered.defects.map(d => d.jobId));
+    const notes = state.raw.notes.filter(n => batches.has(n.prodId));
+    const sorted = notes.sort((a, b) => new Date(b.lastModifiedDate) - new Date(a.lastModifiedDate)).slice(0, 50);
+
+    document.getElementById('tbodyNotes').innerHTML = sorted.length
+        ? sorted.map(n => `
+            <tr>
+                <td>${esc(n.processName)}</td>
+                <td title="${esc(n.note)}" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(n.note)}</td>
+                <td style="white-space:nowrap">${new Date(n.lastModifiedDate).toLocaleDateString()}</td>
+                <td>${esc(n.prodId)}</td>
+            </tr>
+        `).join('')
+        : '<tr><td colspan="4" style="text-align:center;color:#999;padding:20px;">No matching notes</td></tr>';
+}
+
+// ── Image Modal Stub ───────────────────────────────
+function showDefectImage(barcode, locationId) {
+    const loc = (locationId || '').toLowerCase();
+    const isAoi = loc.includes('aoi');
+    const isXray = loc.includes('x-ray');
+
+    const source = isAoi ? 'AOI' : isXray ? 'X-Ray' : 'Unknown';
+    const icon = isAoi ? '&#128247;' : isXray ? '&#9762;' : '&#128269;';
+    const color = isAoi ? '#3b82f6' : isXray ? '#ef4444' : '#666';
+
+    document.getElementById('modalTitle').textContent = `${source} Image: ${barcode}`;
+    document.getElementById('modalBody').innerHTML = `
+        <div style="text-align:center;padding:40px;color:#666;">
+            <div style="font-size:48px;margin-bottom:16px;color:${color};">${icon}</div>
+            <p style="font-size:16px;font-weight:600;color:${color};">${source} Image</p>
+            ${isAoi ? `
+                <p style="margin-top:12px;">AOI image integration coming soon.</p>
+                <p style="margin-top:4px;font-size:12px;color:#aaa;">Source: Viscom SPC Server</p>
+                <p style="font-size:12px;color:#aaa;">Future endpoint: /api/paretos/aoi-images/${esc(barcode)}</p>
+            ` : isXray ? `
+                <p style="margin-top:12px;color:#999;">X-Ray image integration is a stretch goal.</p>
+                <p style="margin-top:4px;font-size:12px;color:#aaa;">Source: X-Ray machine (TBD)</p>
+                <p style="font-size:12px;color:#aaa;">Future endpoint: /api/paretos/xray-images/${esc(barcode)}</p>
+            ` : `
+                <p style="margin-top:12px;color:#999;">Image source not determined for this operation.</p>
+            `}
+            <p style="margin-top:8px;font-size:13px;color:#999;">Barcode: <strong>${esc(barcode)}</strong></p>
+            <p style="font-size:12px;color:#aaa;">Operation: ${esc(locationId)}</p>
+        </div>`;
+    document.getElementById('imageModal').classList.add('open');
+}
+
+function closeModal() {
+    document.getElementById('imageModal').classList.remove('open');
+}
+
+document.getElementById('imageModal').addEventListener('click', function(e) {
+    if (e.target === this) closeModal();
+});
+
+// ── Table Sorting ──────────────────────────────────
+const sortState = {}; // { tableId: { col: 'field', dir: 'asc'|'desc' } }
+
+function sortTable(tableId, col, type) {
+    const current = sortState[tableId];
+    if (current && current.col === col) {
+        current.dir = current.dir === 'asc' ? 'desc' : 'asc';
+    } else {
+        sortState[tableId] = { col, dir: type === 'num' ? 'desc' : 'asc' };
+    }
+
+    // Update header styling
+    const table = document.getElementById('tbody' + tableId.charAt(0).toUpperCase() + tableId.slice(1)).closest('table');
+    table.querySelectorAll('th.sortable').forEach(th => th.classList.remove('sort-asc', 'sort-desc'));
+    event.target.classList.add('sort-' + sortState[tableId].dir);
+
+    // Re-render tables with new sort
+    renderAllTables();
+}
+
+function applySortToRows(rows, tableId) {
+    const s = sortState[tableId];
+    if (!s) return rows;
+    return [...rows].sort((a, b) => {
+        let va = a[s.col], vb = b[s.col];
+        if (typeof va === 'string') { va = va.toLowerCase(); vb = vb.toLowerCase(); }
+        const cmp = va < vb ? -1 : va > vb ? 1 : 0;
+        return s.dir === 'asc' ? cmp : -cmp;
+    });
+}
+
+// ── MCAB Form ──────────────────────────────────────
+function openNewMcabForm(assemblyEncoded) {
+    const hoveredAssembly = decodeURIComponent(assemblyEncoded || '');
+    const form = document.getElementById('mcabForm');
+    form.reset();
+    document.getElementById('mcabFormTitle').textContent = 'New MCAB Issue';
+    document.getElementById('mcabSubmitBtn').textContent = 'Create Issue';
+
+    // Assembly: hovered assembly or the assembly cross-filter
+    const assembly = hoveredAssembly || state.crossFilter.assembly || '';
+    document.getElementById('mcabAssembly').value = assembly;
+
+    // Scope defects to this specific assembly for part numbers and references
+    const scopedDefects = assembly
+        ? state.filtered.defects.filter(d => d.assembly.toLowerCase() === assembly.toLowerCase())
+        : state.filtered.defects;
+
+    // Part numbers: cross-filter value if set, otherwise from defects for this assembly
+    const partNumbers = [...new Set(scopedDefects.map(d => d.partNumber).filter(Boolean))].sort();
+    document.getElementById('mcabPartNumber').value = state.crossFilter.partNumber || partNumbers.join(', ');
+
+    // References: cross-filter value if set, otherwise from defects for this assembly
+    const references = [...new Set(scopedDefects.map(d => d.reference).filter(Boolean))].sort();
+    document.getElementById('mcabReferences').value = state.crossFilter.reference || references.join(', ');
+
+    // Default type = Production
+    document.getElementById('mcabType').value = 'Production';
+
+    // Validation batch = next upcoming build ProdIDs for this assembly
+    const assemblies = new Set(assembly ? [assembly] : defects.map(d => d.assembly));
+    const builds = state.raw.futureBuilds.filter(b => assemblies.has(b.itemId));
+    const buildIds = [...new Set(builds.map(b => b.prodId))];
+    document.getElementById('mcabValidationBatch').value = buildIds.slice(0, 5).join(', ');
+
+    document.getElementById('mcabFormModal').classList.add('open');
+}
+
+function closeMcabForm() {
+    document.getElementById('mcabFormModal').classList.remove('open');
+}
+
+function submitMcabForm() {
+    const issue = {
+        assembly: document.getElementById('mcabAssembly').value,
+        partNumber: document.getElementById('mcabPartNumber').value,
+        references: document.getElementById('mcabReferences').value,
+        type: document.getElementById('mcabType').value,
+        area: 'SMT',
+        owner: document.getElementById('mcabOwner').value,
+        validationBatch: document.getElementById('mcabValidationBatch').value,
+        problemDescription: document.getElementById('mcabProblem').value,
+        correctiveAction: document.getElementById('mcabCorrective').value,
+    };
+
+    // TODO: POST to /api/paretos/mcab when backend write endpoint is ready
+    console.log('MCAB Issue (not saved):', issue);
+    alert('Issue created (preview only - not connected to database yet)\n\n' + JSON.stringify(issue, null, 2));
+    closeMcabForm();
+}
+
+function closeMcabIssue(issueId, btnEl) {
+    // TODO: PUT/PATCH to /api/paretos/mcab/{issueId}/close when backend is ready
+    console.log('Close MCAB Issue (not saved):', issueId);
+    alert('Close issue #' + issueId + ' (preview only - not connected to database yet)');
+}
+
+document.getElementById('mcabFormModal').addEventListener('click', function(e) {
+    if (e.target === this) closeMcabForm();
+});
+
+// ── Utilities ──────────────────────────────────────
+function esc(str) {
+    if (str === null || str === undefined) return '';
+    const div = document.createElement('div');
+    div.textContent = String(str);
+    return div.innerHTML;
+}
+</script>
+</body>
+</html>

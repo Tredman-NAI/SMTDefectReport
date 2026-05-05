@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Repeat Defect Detection Dashboard</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f0f2f5;
+            color: #1a1a2e;
+        }
+
+        .header {
+            background: #1a1a2e;
+            color: #fff;
+            padding: 20px 32px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header h1 { font-size: 22px; font-weight: 600; }
+
+        .header-right {
+            display: flex;
+            align-items: center;
+            gap: 20px;
+            font-size: 14px;
+        }
+
+        .header-right .date { opacity: 0.8; }
+
+        .toggle-label {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .toggle-label input { width: 16px; height: 16px; cursor: pointer; }
+
+        .summary-bar {
+            display: flex;
+            gap: 24px;
+            padding: 16px 32px;
+            background: #fff;
+            border-bottom: 1px solid #e0e0e0;
+        }
+
+        .stat-card {
+            background: #f8f9fa;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            padding: 12px 20px;
+            min-width: 180px;
+        }
+
+        .stat-card .label { font-size: 12px; color: #666; text-transform: uppercase; letter-spacing: 0.5px; }
+        .stat-card .value { font-size: 28px; font-weight: 700; margin-top: 4px; }
+
+        .tabs {
+            display: flex;
+            padding: 0 32px;
+            background: #fff;
+            border-bottom: 2px solid #e0e0e0;
+        }
+
+        .tab {
+            padding: 12px 24px;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: 500;
+            color: #666;
+            border-bottom: 2px solid transparent;
+            margin-bottom: -2px;
+            transition: all 0.2s;
+        }
+
+        .tab:hover { color: #1a1a2e; }
+        .tab.active { color: #1a1a2e; border-bottom-color: #3b82f6; }
+
+        .tab-content { display: none; padding: 24px 32px; }
+        .tab-content.active { display: block; }
+
+        .table-container { background: #fff; border-radius: 8px; border: 1px solid #e0e0e0; overflow: hidden; }
+
+        table { width: 100%; border-collapse: collapse; font-size: 14px; }
+
+        th {
+            background: #f8f9fa;
+            padding: 12px 16px;
+            text-align: left;
+            font-weight: 600;
+            color: #444;
+            border-bottom: 2px solid #e0e0e0;
+            white-space: nowrap;
+        }
+
+        td {
+            padding: 10px 16px;
+            border-bottom: 1px solid #f0f0f0;
+            vertical-align: top;
+        }
+
+        tr:hover { background: #f8fafc; }
+        tr.expandable { cursor: pointer; }
+
+        .expand-row { display: none; }
+        .expand-row.open { display: table-row; }
+        .expand-row td { background: #f8f9fa; padding: 16px 24px; }
+
+        .match-card {
+            background: #fff;
+            border: 1px solid #e0e0e0;
+            border-radius: 6px;
+            padding: 12px 16px;
+            margin-bottom: 8px;
+        }
+
+        .match-card:last-child { margin-bottom: 0; }
+        .match-card .match-header { display: flex; justify-content: space-between; margin-bottom: 6px; }
+        .match-card .match-meta { font-size: 12px; color: #666; }
+        .match-card .match-comment { font-size: 13px; margin-top: 4px; }
+
+        .badge {
+            display: inline-block;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: 11px;
+            font-weight: 600;
+            text-transform: uppercase;
+        }
+
+        .badge-high { background: #fee2e2; color: #991b1b; }
+        .badge-medium { background: #fef3c7; color: #92400e; }
+        .badge-low { background: #e0f2fe; color: #075985; }
+
+        .count-high { color: #dc2626; font-weight: 700; }
+        .count-medium { color: #d97706; font-weight: 700; }
+
+        .empty-state {
+            text-align: center;
+            padding: 48px 24px;
+            color: #999;
+            font-size: 15px;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 48px 24px;
+            color: #666;
+        }
+
+        .loading::after {
+            content: '';
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 2px solid #ddd;
+            border-top-color: #3b82f6;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin-left: 8px;
+            vertical-align: middle;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .error-msg {
+            text-align: center;
+            padding: 24px;
+            color: #dc2626;
+            background: #fee2e2;
+            border-radius: 8px;
+            margin: 24px 32px;
+        }
+
+        .comment-cell { max-width: 300px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .similar-count { text-align: center; }
+
+        .refresh-info { font-size: 12px; opacity: 0.6; }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>Repeat Defect Detection Dashboard</h1>
+    <div class="header-right">
+        <span class="date" id="headerDate"></span>
+        <label class="toggle-label">
+            <input type="checkbox" id="autoRefresh"> Auto-refresh (60s)
+        </label>
+        <a href="/paretos.html" style="color:#93c5fd;text-decoration:none;">Paretos Dashboard</a>
+        <span class="refresh-info" id="lastRefresh"></span>
+    </div>
+</div>
+
+<div class="summary-bar" id="summaryBar">
+    <div class="stat-card">
+        <div class="label">AOI/X-Ray Repeat Groups</div>
+        <div class="value" id="statAoiCount">--</div>
+    </div>
+    <div class="stat-card">
+        <div class="label">Today's AOI/X-Ray Defects</div>
+        <div class="value" id="statAoiTotal">--</div>
+    </div>
+    <div class="stat-card">
+        <div class="label">Test Defects Today</div>
+        <div class="value" id="statTestCount">--</div>
+    </div>
+</div>
+
+<div class="tabs">
+    <div class="tab active" data-tab="aoi">AOI / X-Ray Repeats</div>
+    <div class="tab" data-tab="test">ESS / Test Repeats</div>
+</div>
+
+<div id="aoiTab" class="tab-content active">
+    <div class="table-container">
+        <div class="loading" id="aoiLoading">Loading AOI / X-Ray data</div>
+        <table id="aoiTable" style="display:none">
+            <thead>
+                <tr>
+                    <th>Part Number</th>
+                    <th>Defect Name</th>
+                    <th>Location</th>
+                    <th>Today's Count</th>
+                    <th>Past Year Count</th>
+                </tr>
+            </thead>
+            <tbody id="aoiBody"></tbody>
+        </table>
+        <div class="empty-state" id="aoiEmpty" style="display:none">No AOI/X-Ray repeat defects found today.</div>
+    </div>
+</div>
+
+<div id="testTab" class="tab-content">
+    <div class="table-container">
+        <div class="loading" id="testLoading">Loading Test data</div>
+        <table id="testTable" style="display:none">
+            <thead>
+                <tr>
+                    <th>Barcode</th>
+                    <th>Assembly</th>
+                    <th>Defect Name</th>
+                    <th>Location</th>
+                    <th>Today's Comment</th>
+                    <th class="similar-count"># Similar</th>
+                    <th>Top Match</th>
+                </tr>
+            </thead>
+            <tbody id="testBody"></tbody>
+        </table>
+        <div class="empty-state" id="testEmpty" style="display:none">No ESS/Test defects found today.</div>
+    </div>
+</div>
+
+<script>
+    const API_BASE = '/api/defects';
+    let refreshTimer = null;
+
+    // Set header date
+    document.getElementById('headerDate').textContent = new Date().toLocaleDateString('en-US', {
+        weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
+    });
+
+    // Tab switching
+    document.querySelectorAll('.tab').forEach(tab => {
+        tab.addEventListener('click', () => {
+            document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+            document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+            tab.classList.add('active');
+            document.getElementById(tab.dataset.tab + 'Tab').classList.add('active');
+        });
+    });
+
+    // Auto-refresh
+    document.getElementById('autoRefresh').addEventListener('change', function() {
+        if (this.checked) {
+            refreshTimer = setInterval(loadAll, 60000);
+        } else {
+            clearInterval(refreshTimer);
+            refreshTimer = null;
+        }
+    });
+
+    function updateLastRefresh() {
+        document.getElementById('lastRefresh').textContent =
+            'Last: ' + new Date().toLocaleTimeString();
+    }
+
+    // Determine row color class based on past year count
+    function countClass(pastYearCount) {
+        if (pastYearCount > 50) return 'count-high';
+        if (pastYearCount > 25) return 'count-medium';
+        return '';
+    }
+
+    function confidenceBadge(confidence) {
+        return `<span class="badge badge-${confidence}">${confidence}</span>`;
+    }
+
+    async function loadSummary() {
+        try {
+            const resp = await fetch(`${API_BASE}/summary`);
+            const data = await resp.json();
+            document.getElementById('statAoiCount').textContent = data.aoiXrayRepeatCount;
+            document.getElementById('statAoiTotal').textContent = data.totalTodayAoiDefects;
+            document.getElementById('statTestCount').textContent = data.testDefectCount;
+        } catch (e) {
+            console.error('Summary load error:', e);
+        }
+    }
+
+    async function loadAoiXray() {
+        const loading = document.getElementById('aoiLoading');
+        const table = document.getElementById('aoiTable');
+        const empty = document.getElementById('aoiEmpty');
+        const body = document.getElementById('aoiBody');
+
+        loading.style.display = 'block';
+        table.style.display = 'none';
+        empty.style.display = 'none';
+
+        try {
+            const resp = await fetch(`${API_BASE}/aoi-xray`);
+            const data = await resp.json();
+            loading.style.display = 'none';
+
+            if (!data.length) {
+                empty.style.display = 'block';
+                return;
+            }
+
+            body.innerHTML = data.map(d => `
+                <tr>
+                    <td>${esc(d.partNumber)}</td>
+                    <td>${esc(d.defectName)}</td>
+                    <td>${esc(d.locationID)}</td>
+                    <td>${d.todayCount}</td>
+                    <td class="${countClass(d.pastYearCount)}">${d.pastYearCount}</td>
+                </tr>
+            `).join('');
+
+            table.style.display = 'table';
+        } catch (e) {
+            loading.style.display = 'none';
+            empty.textContent = 'Error loading data. Check console for details.';
+            empty.style.display = 'block';
+            console.error('AOI load error:', e);
+        }
+    }
+
+    async function loadTestRepeats() {
+        const loading = document.getElementById('testLoading');
+        const table = document.getElementById('testTable');
+        const empty = document.getElementById('testEmpty');
+        const body = document.getElementById('testBody');
+
+        loading.style.display = 'block';
+        table.style.display = 'none';
+        empty.style.display = 'none';
+
+        try {
+            const resp = await fetch(`${API_BASE}/test-repeats`);
+            const data = await resp.json();
+            loading.style.display = 'none';
+
+            if (!data.length) {
+                empty.style.display = 'block';
+                return;
+            }
+
+            body.innerHTML = data.map((d, i) => {
+                const topMatch = d.topMatches && d.topMatches.length > 0
+                    ? `${confidenceBadge(d.topMatches[0].confidence)} ${esc(truncate(d.topMatches[0].comment, 60))}`
+                    : '<span style="color:#999">None</span>';
+
+                const similarClass = d.similarHistoricalCount > 5 ? 'count-high'
+                    : d.similarHistoricalCount > 2 ? 'count-medium' : '';
+
+                const expandContent = d.topMatches && d.topMatches.length > 0
+                    ? d.topMatches.map(m => `
+                        <div class="match-card">
+                            <div class="match-header">
+                                <span><strong>${esc(m.barcode)}</strong></span>
+                                <span>${confidenceBadge(m.confidence)}</span>
+                            </div>
+                            <div class="match-meta">${new Date(m.date).toLocaleDateString()}</div>
+                            <div class="match-comment">${esc(m.comment)}</div>
+                        </div>
+                    `).join('')
+                    : '<p style="color:#999">No similar historical defects found.</p>';
+
+                return `
+                    <tr class="expandable" onclick="toggleExpand(${i})">
+                        <td>${esc(d.barcode)}</td>
+                        <td>${esc(d.assembly)}</td>
+                        <td>${esc(d.defectName)}</td>
+                        <td>${esc(d.locationID)}</td>
+                        <td class="comment-cell" title="${esc(d.comment)}">${esc(d.comment)}</td>
+                        <td class="similar-count ${similarClass}">${d.similarHistoricalCount}</td>
+                        <td>${topMatch}</td>
+                    </tr>
+                    <tr class="expand-row" id="expand-${i}">
+                        <td colspan="7">
+                            <strong>Top Similar Historical Defects:</strong>
+                            <div style="margin-top:8px">${expandContent}</div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            table.style.display = 'table';
+        } catch (e) {
+            loading.style.display = 'none';
+            empty.textContent = 'Error loading data. Check console for details.';
+            empty.style.display = 'block';
+            console.error('Test load error:', e);
+        }
+    }
+
+    function toggleExpand(index) {
+        const row = document.getElementById(`expand-${index}`);
+        row.classList.toggle('open');
+    }
+
+    function esc(str) {
+        if (!str) return '';
+        const div = document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
+    function truncate(str, len) {
+        if (!str) return '';
+        return str.length > len ? str.substring(0, len) + '...' : str;
+    }
+
+    function loadAll() {
+        loadSummary();
+        loadAoiXray();
+        loadTestRepeats();
+        updateLastRefresh();
+    }
+
+    // Initial load
+    loadAll();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,13 @@
+bin/
+obj/
+*.user
+*.suo
+.vs/
+appsettings.json
+appsettings.Development.json
+*.bak
+heatmap_data.json
+ecad_image.bin
+panel_drawing.xml
+circuit_drawing.xml
+gen_heatmap.js
